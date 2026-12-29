@@ -1,0 +1,169 @@
+
+Project FinSightAI {
+  database_type: 'PostgreSQL'
+  Note: 'Small business financial management system'
+}
+
+Table users {
+  id int [pk, increment]
+  email varchar [not null, unique]
+  full_name varchar [not null]
+  password varchar [not null, note: 'Store password hash, never plain text']
+  is_active boolean [not null, default: true]
+  created_at timestamp [not null]
+}
+
+Table organisations {
+  id int [pk, increment]
+  name varchar [not null]
+  created_at timestamp [not null]
+}
+
+Table memberships {
+  id int [pk, increment]
+  user_id int [not null, ref: > users.id]
+  organisation_id int [not null, ref: > organisations.id]
+  role varchar [not null, note: 'owner or member']
+  is_active boolean [not null, default: true]
+  created_at timestamp [not null]
+
+  indexes {
+    (user_id, organisation_id) [unique]
+    (organisation_id, role)
+  }
+}
+
+Table accounts {
+  id int [pk, increment]
+  organisation_id int [not null, ref: > organisations.id]
+  name varchar [not null]
+  type varchar [not null, note: 'cash or bank']
+  opening_balance decimal(14,2) [not null, default: 0]
+  is_active boolean [not null, default: true]
+  created_at timestamp [not null]
+
+  indexes {
+    (organisation_id, name) [unique]
+    (id, organisation_id) [unique]
+  }
+}
+
+Table categories {
+  id int [pk, increment]
+  organisation_id int [not null, ref: > organisations.id]
+  name varchar [not null]
+  type varchar [not null, note: 'income or expense']
+  is_active boolean [not null, default: true]
+  created_at timestamp [not null]
+
+  indexes {
+    (organisation_id, name, type) [unique]
+    (id, organisation_id) [unique]
+  }
+}
+
+Table transactions {
+  id int [pk, increment]
+  organisation_id int [not null, ref: > organisations.id]
+  account_id int [not null]
+  category_id int [not null]
+  type varchar [not null, note: 'income or expense']
+  amount decimal(14,2) [not null]
+  date date [not null]
+  description text
+  created_by int [not null, ref: > users.id]
+  created_at timestamp [not null]
+  updated_at timestamp
+  is_void boolean [not null, default: false]
+  voided_by int [ref: > users.id]
+  voided_at timestamp
+
+  indexes {
+    (organisation_id, date)
+    (account_id, date)
+    (category_id)
+  }
+}
+
+Table transfers {
+  id int [pk, increment]
+  organisation_id int [not null, ref: > organisations.id]
+  from_account_id int [not null]
+  to_account_id int [not null]
+  amount decimal(14,2) [not null]
+  date date [not null]
+  description text
+  created_by int [not null, ref: > users.id]
+  created_at timestamp [not null]
+  updated_at timestamp
+  is_void boolean [not null, default: false]
+  voided_by int [ref: > users.id]
+  voided_at timestamp
+
+  indexes {
+    (organisation_id, date)
+    (from_account_id, date)
+    (to_account_id, date)
+  }
+}
+
+Table audit_logs {
+  id int [pk, increment]
+  organisation_id int [not null, ref: > organisations.id]
+  user_id int [not null, ref: > users.id]
+  action varchar [not null]
+  table_name varchar [not null]
+  record_id int [not null]
+  changes json
+  created_at timestamp [not null]
+
+  indexes {
+    (organisation_id, created_at)
+    (table_name, record_id)
+  }
+}
+
+// Composite foreign keys ensure financial records reference
+// accounts and categories belonging to the same organisation.
+
+Ref: transactions.(account_id, organisation_id) > accounts.(id, organisation_id)
+Ref: transactions.(category_id, organisation_id) > categories.(id, organisation_id)
+
+Ref: transfers.(from_account_id, organisation_id) > accounts.(id, organisation_id)
+Ref: transfers.(to_account_id, organisation_id) > accounts.(id, organisation_id)
+
+// --------------------------------------------------
+// DATABASE CHECK CONSTRAINTS
+// Implement these as PostgreSQL CHECK constraints.
+// --------------------------------------------------
+
+// - transaction and transfer amount > 0
+// - from_account_id != to_account_id
+// - role is owner or member
+// - account type is cash or bank
+// - category and transaction type is income or expense
+// - if is_void is true, voided_by and voided_at are required
+
+// --------------------------------------------------
+// SERVICE RULES
+// Enforce these through Django business logic.
+// --------------------------------------------------
+
+// - transaction type must match category type
+// - each organisation keeps at least one active owner
+// - inactive accounts and categories cannot be used
+// - names and emails are unique ignoring upper/lower case
+
+// --------------------------------------------------
+// ADDITIONAL BUSINESS RULES
+// --------------------------------------------------
+
+// - A user joins an organisation only once.
+// - Only owners can edit or void transactions and transfers.
+// - Voided financial records remain in history.
+// - Voided records do not affect balances or summaries.
+// - Current account balance is calculated, not stored.
+// - Transfers are not income or expenses.
+// - Audit logs are append-only and cannot be edited.
+// - All related financial database changes must be atomic.
+// - Every financial change must generate an audit log.
